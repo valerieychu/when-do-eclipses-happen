@@ -1,0 +1,105 @@
+---
+title: "Progress Memo 1"
+subtitle: |
+  | Final Project 
+  | Data Science 3 with R (STAT 301-3)
+author:
+  - name: Valerie Chu
+  - name: Jessie Chen
+  - name: Ava Mandoli
+  - name: Jhil Patel
+date: today
+
+format:
+  html:
+    toc: true
+    toc-location: left
+    embed-resources: true
+    
+execute:
+  echo: false
+  warning: false
+
+from: markdown+emoji 
+reference-location: margin
+citation-location: margin
+---
+
+::: {.callout-tip icon=false}
+
+## Github Repo Link
+
+[https://github.com/stat301-3-2024-spring/final-project-3-javj.git](https://github.com/stat301-3-2024-spring/final-project-3-javj.git)
+
+:::
+
+```{r}
+#| echo: false
+library(tidyverse)
+library(tidymodels)
+library(themis)
+library(here)
+library(knitr)
+tidymodels_prefer()
+
+load(here("data/eclipse.rda"))
+```
+
+
+## Data source
+
+Our data source is the NASA ‘5000 Years Solar Eclipse Enhanced Catalog.’ From Kaggle, “the dataset provides an exhaustive account of eclipse occurrences, their geographical and celestial characteristics, and related temporal data.” 
+
+[Data Source: 5000 Years Solar Eclipse Enhanced Catalog](https://www.kaggle.com/datasets/s34n180/nasa-5000-years-solar-eclipse-event-catalog/data) 
+
+## Why this data and prediction problem
+
+Our prediction problem is a classification problem. Our outcome variable is `daytime_nighttime`, which indicates whether an eclipse happened during the day or night. 
+
+We became interested in pursuing this particular problem and working with this dataset because of the recent total solar eclipse. Having a prediction model would be useful for this problem because it would help astronomers learn more about what conditions eclipses occur in. 
+
+## Data quality & complexity check
+
+After, data cleaning, there are 11,898 observations and 42 variables. 
+
+There are 5 factor variables and 35 numeric variables. 
+
+There is one id variable called catalog number. 
+
+There is 1 datetime variable. (There were originally several in the dataset, but several were duplicates so we removed one from each. For example date time and eclipse time held the exact same observations in different formats, so we only kept eclipse time.) 
+
+We also removed duration in seconds because every single observation was missing from that variable. We removed longitude and latitude because they were the same as eclipse longitude and eclipse latitude but in factors instead of numeric (the factor levels were over 1000). And we removed calendar date because year, month, and day are already separate variables in the dataset and calendar date was a factor with over 10000 levels. 
+
+Some of the categorical variables should have been numeric variables instead of factors, so we converted them appropriately. The only other potential categorical variable issue might be how some of the observations are formatted. The geographical hemisphere variable levels are formatted with spaces in them, like `N W` or `S E` so we might need to fix that for legibility. 
+
+We will examine missingness in the potential data issues section below. There is no missingness in any of the factor variables though.
+
+## Target variable analysis (EDA)
+
+```{r}
+#| echo: FALSE
+
+eclipse |> 
+  ggplot(aes(daytime_nighttime)) + geom_bar()
+
+eclipse |> 
+  group_by(daytime_nighttime) |> 
+  summarise(count = n()) |>  kable()
+```
+
+There are 7760 observations for Daytime and 4138 for Nighttime. While there are more observations for Daytime, the distribution of the target variable is okay and does not have significant imbalances. We will not need to upsample or downsample the target variable. 
+
+## Potential data issues
+
+```{r, echo = FALSE}
+# eclipse <- read_csv(here("data/eclipse.csv"))
+eclipse_miss <- naniar::gg_miss_var(eclipse)
+eclipse_miss
+```
+
+
+There is some missingness in some of our predictor variables. As indicated by the above graphic, the variables path width km, normalized path width, EII, central duration and central duration seconds contain missingness that exceeds the 20% rule of thumb “line-of-dignity” metric. Finally, as cited in the Kaggle description – “while extensive, the dataset may not cover every recorded eclipse event in history, particularly those from ancient eras.” 
+
+## Misc
+
+By May 19, we plan to have basic recipes and feature engineering be defined. This would ensure that we have ample time before the project submission deadline to work with these recipes and produce models. We also plan to have a baseline model and one other model type be defined. Again, this will allow us to have a base with which to build additional models off of before the deadline. Finally, we will report the assessment measures for the basic predictive models and report run times. Over the course of the next few weeks until Progress Memo II is due, we will continue to do a more thorough data cleaning and EDA to ensure that we have a strong understanding of the data. 

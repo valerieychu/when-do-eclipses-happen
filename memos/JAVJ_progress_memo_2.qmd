@@ -1,0 +1,268 @@
+---
+title: "Progress Memo 2"
+subtitle: |
+  | Final Project 
+  | Data Science 3 with R (STAT 301-3)
+author:
+  - name: Valerie Chu
+  - name: Jessie Chen
+  - name: Ava Mandoli
+  - name: Jhil Patel
+date: today
+format:
+  html:
+    
+    toc: true
+    toc-location: left
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+from: markdown+emoji 
+reference-location: margin
+citation-location: margin
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+::: {.callout-tip icon="false"}
+## Github Repo Link
+
+<https://github.com/stat301-3-2024-spring/final-project-3-javj.git>
+:::
+
+```{r}
+#| echo: false
+library(tidyverse)
+library(tidymodels)
+library(themis)
+library(here)
+library(knitr)
+tidymodels_prefer()
+
+load(here("data/eclipse.rda"))
+```
+
+## Data Source and Prediction Problem 
+
+To recall, our data source is the NASA ‘5000 Years Solar Eclipse Enhanced Catalog.’ From Kaggle, “the dataset provides an exhaustive account of eclipse occurrences, their geographical and celestial characteristics, and related temporal data.” 
+
+Our prediction problem is a classification problem. Our outcome variable is `daytime_nighttime`, which indicates whether an eclipse happened during the day or night. 
+
+## Data Splitting
+
+Since our eclipse dataset has 11,898 observations, we used a split with a
+0.75 proportion. This gives us 2,975 observations in the testing dataset
+and 8,923 observations in the training dataset. To avoid issues of
+overfitting, we resampled using v-fold cross-validation with 10 folds
+and 5 repeats.
+
+## Recipes and Feature engineering
+
+Our basic recipe predicts the target variable (whether an eclipse occurs
+in the daytime or night time) with all other predictors in the dataset.
+
+It includes:
+
+-   A step to remove ID variables and variables with over 20%
+    missingness
+
+-   An imputation step that uses mean for numeric predictors with
+    missingness
+
+-   An imputation step that uses mode for nominal predictors with
+    missingness
+
+-   A step to pool infrequently occurring values into an "other"
+    category
+
+-   A step that assigns a previously unseen factor level to "new"
+
+-   A step to dummy-encode numeric predictors
+
+    -   One hot encoding for tree-based models
+
+-   A step to remove predictors with near-zero variance
+
+-   A step to center and scale all predictors
+
+# EDA for feature engineering:
+
+We performed an EDA on our training dataset to determine what kind of feature engineering steps would be helpful.
+
+First, we looked at a correlation matrix across numeric variables:
+```{r}
+#| echo: false
+
+load(here("stage_1/results/eclipse_train.rda"))
+
+eclipse_train |> 
+  select(where(is.numeric))|> 
+  cor(use = "pairwise.complete.obs") |> 
+  ggcorrplot::ggcorrplot()
+```
+Some of the main insights that can be generated from the correlation coefficient matrix is that there are a lot of highly correlated variables. For example, lunation number has a nearly 1.0 correlation coefficient with saros number. We should add a recipe step to remove variables that have large absolute correlations with other variables. There are also some variables we can add interactions between. For example, cluster has a high negative correlation with visibility score and EII has a high positive correlation with normalized duration.
+
+Next, we looked at the eclipse classification:
+```{r}
+#| echo: false
+
+eclipse_train |> 
+  ggplot(aes(x = eclipse_classification)) +
+  geom_bar(aes(fill = daytime_nighttime)) +
+  theme(axis.text.x = element_text(angle = 90))
+```
+As we can see from the figure above, the proportion of night time versus day time eclipses are different depending on the eclipse classification. Thus, eclipse classification might be a really important predictor that we could include in feature engineering.
+
+We also looked at the eclipse type
+```{r}
+#| echo: false
+eclipse_train |> 
+  ggplot(aes(x = eclipse_type)) +
+  geom_bar(aes(fill = daytime_nighttime))
+```
+As we can see from the figure above, the proportion of night time versus day time eclipses are rather different depending on the eclipse type. Thus, eclipse type might also be a really important predictor that we could include in feature engineering.
+
+Lastly, we looked at the distribution of some time-related predictors that we think would be highly correlated with whether or not an eclipse occurs during the day or the night.
+```{r}
+#| echo: false
+
+eclipse_train |> 
+  ggplot(aes(x = eclipse_time_hour)) +
+  geom_histogram()
+```
+The distribution of the eclipse time hour is not normal at all. We would probably benefit from doing some sort of Yeo-Johnson transformation in the recipe.
+
+## Next steps for feature engineering:
+
+From our EDA, we were able to gather some insights that can further inform our feature engineering. In terms of generating a more advanced recipe, we should add a step to remove absolute correlations between predictors, interactions between predictions with high correlation, and transformations for numeric predictors that are not normally distributed.
+
+## Assessment measure
+
+For model comparison purposes we will be using **ROC AUC** to judge our
+predictions and help us select our best model. Since ROC AUC measures
+both sensitivity and specificity and accounts for type I and type II
+errors, we think this metric will provide a more comprehensive
+evaluation of our models.
+
+## Baseline model
+
+The null (baseline) model specifications, workflow, and fit are as
+follows:
+
+```{r, eval = FALSE}
+
+# model spec
+null_spec <- null_model() |> 
+  set_engine("parsnip") |> 
+  set_mode("classification") 
+
+# define workflow
+null_workflow <- workflow() |>  
+  add_model(null_spec) |> 
+  add_recipe(recipe_basic)
+
+# tune/fit workflow/model ----
+fit_null <- null_workflow |> 
+  fit_resamples(
+    resamples = eclipse_folds, 
+    control = control_resamples(save_workflow = TRUE),
+    metrics = metric_set(accuracy, roc_auc, sensitivity, 
+                         specificity, precision, f_meas)
+  )
+
+```
+
+## Basic logistic model
+
+Apart from the null model, we also fit a basic logistic model to the kitchen sink recipe. The specifications, workflow, and fit are as follows:
+
+Logistic model:
+```{r, eval = FALSE}
+
+# model spec
+logistic_spec <- 
+  logistic_reg() |> 
+  set_mode("classification") |> 
+  set_engine("glm")
+
+# define workflow
+logistic_workflow <- 
+  workflow() |> 
+  add_model(logistic_spec) |> 
+  add_recipe(recipe_basic)
+
+# tune/fit workflow/model ----
+fit_logistic <- 
+  fit_resamples(logistic_workflow, 
+                resamples = eclipse_folds,
+                control = control_stack_resamples(),
+                metrics = metric_set(accuracy, roc_auc, sensitivity, 
+                                     specificity, precision, f_meas))
+```
+
+## Results
+
+Here are the results after fitting the baseline null and logistic models:
+```{r}
+#| echo: false
+
+load(here("stage_1/results/fit_null.rda"))
+load(here("stage_1/results/fit_logistic.rda"))
+
+metrics <- 
+  as_workflow_set(
+    "Null model" = fit_null,
+    "Logistic model" = fit_logistic
+  ) |> 
+  collect_metrics() |> 
+  filter(.metric == "roc_auc") |> 
+  group_by(wflow_id) |> 
+  slice_min(mean) |> 
+  select(wflow_id, .metric, mean, std_err)
+
+tibble(
+    model = c("Logistic model", "Null model"),
+    metric = "ROC AUC",
+    runtime = c(tictoc_logistic |> pull(runtime), tictoc_null |> pull(runtime)),
+    mean = c(metrics |> pull(mean)),
+    std_err = c(metrics |> pull(std_err))
+  ) |> 
+knitr::kable()
+
+```
+As we can see from the table, the higher the ROC AUC value, the better the model performed. So, the logistic model (which is more complicated than the null model) performed significantly better. 
+
+## Analysis Plan
+
+In total we will be fitting these 10 models:
+
+-   Null model
+
+-   Logistic model
+
+-   Random Forest model
+
+-   Boosted Tree model
+
+-   Elastic Net model
+
+-   K-Nearest Neighbors model
+
+-   SVM Poly model
+
+-   SVM Radial model
+
+-   Single Layer Neural Network model
+
+-   Ensemble model
+
+## Potential Issues
+
+We recognize that our models so far are performing quite poorly on our assessment metric of ROC AUC. We expect that this has to do with our recipes, so we will be spending a lot of time on feature engineering to make them better. Ultimately, we acknowledge that our precursory recipes are likely flawed, hence why our means are so low as of now. We are working on resolving any issues within our recipes during class and office hours in order to ensure that they are apt to handle each model and subsequently produce more accurate means. 
+
+The SVM model took longer than expected to run, so an area of
+troubleshooting entails taking a closer look at the recipe, workflow,
+and model fitting. This will also be important for the health of the
+ensemble model, which will include SVM. 

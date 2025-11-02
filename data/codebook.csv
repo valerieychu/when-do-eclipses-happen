@@ -1,0 +1,44 @@
+catalog_number,eclipse event unique identifier
+delta_t_s,the difference between Terrestrial Time (TT) and Universal Time (UT)
+lunation_number,sequential count of the lunar months starting from a specific reference point ( traditionally January 1923)
+saros_number,the specific Saros cycle to which the eclipse belongs
+eclipse_type,"the specific kind of eclipse occurring, categorized as either solar (total, partial, annular, or hybrid) or lunar (total, partial, or penumbral)"
+gamma,the distance of the center of the Moon's shadow from the center of the Earth
+eclipse_magnitude,the fraction of the Sun's or Moon's diameter obscured during an eclipse
+sun_altitude,the angle of the Sun above the horizon at a specific location and time during an eclipse
+sun_azimuth,the compass direction along the horizon from which the Sun is observed at a specific location and time during an eclipse
+path_width_km,the width of the track on the Earth's surface where the eclipse can be observed in its entirety
+central_duration,the length of time for which the central eclipse is visible at a specific point along the central line of the eclipse path
+year,the year in which the eclipse occured
+month,the month in which the eclipse occured
+day,the day in which the eclipse occured
+visibility,"the geographic regions from which an eclipse can be observed, either partially or in its entirety"
+eclipse_latitude,the north-south position on Earth's surface where an eclipse is observed
+eclipse_longitude,the east-west position on Earth's surface where an eclipse is observed
+oliquity,the tilt of the Earth's axis relative to its orbital plane around the Sun
+geographical_hemisphere,the half of the Earth's surface where an eclipse is observable
+daytime_nighttime,Indicates whether the eclipse occurs during the daytime or nighttime
+sun_constellation,Specifies the zodiacal constellation where the Sun is located during the eclipse
+inter_eclipse_duration,The duration between successive eclipses
+visibility_score,"A measure indicating how visible the eclipse will be from a given location, considering factors like cloud cover and atmospheric conditions"
+eclipse_classification,"The classification or type of eclipse (e.g., total solar, partial lunar)"
+moon_distance_km,"The distance between the Earth and the Moon during the eclipse, measured in kilometers"
+sun_distance_km,"The distance between the Earth and the Sun during the eclipse, measured in kilometers"
+moon_angular_diameter_degrees,"The apparent angular diameter of the Moon as observed from Earth during the eclipse, measured in degrees"
+sun_angular_diameter_degrees,"The apparent angular diameter of the Sun as observed from Earth during the eclipse, measured in degrees"
+central_duration_seconds,The duration of the central phase of the eclipse (total or annular) in seconds
+normalized_duration_seconds,Duration of the eclipse normalized to a standard value
+normalized_path_width,The width of the eclipse path normalized to a standard value
+eii,"Eclipse Intensity Index, a measure of the eclipse's strength or impact"
+year_modulus,"The remainder when the eclipse year is divided by a specified value, often used for periodic analysis"
+heas,"Hemisphere (e.g., Northern or Southern) where the eclipse is observed"
+decade,The decade in which the eclipse occurs
+localized_esc,"Localized Eclipse Strength Classification, a measure of the eclipse's strength relative to its location"
+esc_moving_average,Moving average of the Eclipse Strength Classification
+esc_wide_scale_moving_average,Moving average of the Eclipse Strength Classification on a wider scale
+eclipse_interval,The time interval between successive eclipses
+cluster,Grouping of eclipses based on certain criteria or characteristics
+cluster_6,"Another clustering variable, possibly representing a different grouping scheme"
+eclipse_time_hour,The hour when the eclipse occurs
+eclipse_time_minutes,The minute when the eclipse occurs
+eclipse_time_seconds,The second when the eclipse occurs

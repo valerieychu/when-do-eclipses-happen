@@ -1,0 +1,149 @@
+---
+title: "Executive Summary: When Did Eclipses Happen?"
+subtitle: |
+  | Predicting Daytime or Nighttime Occurrences 
+  | Data Science 3 with R (STAT 301-3) Final Project
+author:
+  - name: Valerie Chu
+  - name: Jessie Chen
+  - name: Ava Mandoli
+  - name: Jhil Patel
+date: today
+
+format:
+  html:
+    toc: true
+    toc-location: left
+    embed-resources: true
+    
+execute:
+  echo: false
+  warning: false
+
+from: markdown+emoji 
+reference-location: margin
+citation-location: margin
+---
+
+::: {.callout-tip icon=false}
+
+## Github Repo Link
+
+[https://github.com/stat301-3-2024-spring/final-project-3-javj.git](https://github.com/stat301-3-2024-spring/final-project-3-javj.git)
+
+:::
+
+## Statement of Purpose
+
+Our data source is the NASA ‘5000 Years Solar Eclipse Enhanced Catalog.’ From Kaggle, “the dataset provides an exhaustive account of eclipse occurrences, their geographical and celestial characteristics, and related temporal data.” 
+
+[Data Source: Five Millennium Canon of Solar Eclipses: -1999 to +3000 (2000 BCE to 3000 CE)](https://eclipse.gsfc.nasa.gov/SEpubs/5MCSE.html) ^[Espenak, Fred. "Five Millennium Canon of Solar Eclipses: -1999 to +3000 (2000 BCE to 3000 CE)" NASA Eclipse Web Site, 2016, https://eclipse.gsfc.nasa.gov/SEpubs/5MCSE.html. Note: As of 6/3/24, it appears that our data set has been removed from Kaggle. Thus, the original NASA set is cited above. This is where the Kaggle dataset was derived from.]
+
+Our prediction problem is a classification problem and our target variable is whether an eclipse happened during the daytime or nighttime. 
+
+We are trying to predict whether an eclipse happens in the daytime in order to better understand historical trends surrounding eclipse visibility. 
+
+Given the recent eclipse and subsequent public interest in eclipses as a whole, this problem would allow interested parties (such as astronomers and everyday people) to learn more about what conditions eclipses occur in.
+
+## Key Findings
+
+Before building any models, we performed some data cleaning and removed duplicates. We split the data using a 0.75 proportion and resampled using V-fold Cross Validation with 10 folds and 5 repeats. We then tuned ten models: Baseline (null), Logistic, Boosted Tree, Elastic Net, K-Nearest Neighbors, MARS, Neural Network, Random Forest, SVM Poly, SVM Radial models. We also used both a basic recipe and a advanced feature-engineered recipe for each model where applicable in @tbl-model-analysis1:
+
+(Note: When we say that a model is "complex," we mean that it was built with the feature engineered recipe.)
+
+```{r}
+#| echo: false
+#| label: tbl-model-analysis1
+#| tbl-cap: "Stage 1 Model Results"
+
+library(tidyverse)
+library(tidymodels)
+library(here)
+
+load(here("stage_1/results/att1_results_table.rda"))
+
+att1_results |> 
+  rename("Model" = model) |> 
+  rename("Metric" = metric) |> 
+  rename("ROC AUC" = mean) |> 
+  rename("Runtime (seconds)" = runtime) |> 
+  rename("Standard Error" = std_err) |> 
+  knitr::kable()
+
+```
+
+As @tbl-model-analysis1 shows, the models built using the basic recipe performed better and the best performing models were the Boosted Tree, Random Forest, and Neural Network. Thus, these were the models that were selected for our ensemble model and we also conducted hyperparameter tuning refinement on them. These model results are shown in @tbl-model-analysis:
+
+```{r}
+#| echo: false
+#| label: tbl-model-analysis
+#| tbl-cap: "Refine Best Performing Model Results"
+
+load(here("stage_2/results/att2_results_table.rda"))
+
+att2_results |> 
+  bind_rows(att1_results) |> 
+  slice_head(n = 6) |> 
+  arrange(desc(mean)) |> 
+  rename("Model" = model) |> 
+  rename("Metric" = metric) |> 
+  rename("Mean ROC AUC" = mean) |> 
+  rename("Runtime (seconds)" = runtime) |> 
+  rename("Standard Error" = std_err) |> 
+  knitr::kable()
+
+```
+
+@tbl-model-analysis shows that the refined models did perform better than the models that were not refined. Thus, our final model was an ensemble model built with the refined Boosted Tree, refined Random Forest, and refined Neural Network models.
+
+The final model performed incredibly well as shown by @tbl-final-res:
+```{r}
+#| echo: false
+#| label: tbl-final-res
+#| tbl-cap: "ROC AUC and Accuracy for Final Model"
+
+load(here("stage_2/results/eclipse_pred_refined.rda"))
+load(here("stage_2/results/eclipse_metrics_refined.rda"))
+
+pred_roc_auc_refined |> 
+      select(-model) |> 
+      bind_rows(pred_accuracy_refined) |> 
+      knitr::kable(col.names = c("Metric", "Estimator", "Estimate"))
+```
+As we can see from @tbl-final-res, the accuracy is around 0.9848739, which means that the model correctly predicts the outcome for around 98.49% of the cases. This suggests that the model performs exceptionally well. The final model had an ROC AUC score of 0.9992141, which indicates an extremely high level of performance for a binary classification model. The AUC score ranges from 0 to 1 where 0.5 represents a model with no discrimination capability (essentially random guessing), values between 0.5 and 1.0 indicate increasing levels of model performance, and a value of 1.0 represents a perfect model with perfect discrimination between the classes. So the ensemble model made with the refined models was great at classifying whether an eclipse happened in the daytime or nighttime. 
+
+```{r}
+#| echo: false
+#| label: fig-roc-curve
+#| fig-cap: "ROC AUC curve"
+
+roc_curve(eclipse_pred_refined |> select(-.pred_Nighttime),
+          truth = daytime_nighttime,
+          contains(".pred_")) |> 
+  autoplot()
+```
+
+As we can see from @fig-roc-curve, the ROC curve shows that is very close to 1.0, suggesting that the model is almost perfect at distinguishing between whether an eclipse occurred in the daytime or nighttime.
+
+Next, we can look at a confusion matrix that calculates observed and predicted classes:
+
+```{r}
+#| echo: false
+#| label: tbl-confmat
+#| tbl-cap: "Final model confusion matrix"
+
+as.data.frame.matrix(pred_conf_refined$table) |> 
+  knitr::kable()
+```
+As we can see from @tbl-confmat, the matrix shows the number of daytime and nighttime eclipse cases that the model predicted, along with false positives and negatives. The quadrant Daytime, Daytime on the top-left corresponds to true positives: when the model correctly predicted that an eclipse had occurred during the day, which was 1918 times. The quadrant Nighttime, Nighttime on the bottom-right correspond to true negatives: when the model correctly predicted that an eclipse had occurred during the night, which was 1012 times. The quadrant Daytime, Nighttime on the top-right corresponds to a false positives: when the model incorrectly predicted an eclipsed happened during the day when it actually happened during the night, which was 23 times. The quadrant Nighttime, Daytime on the bottom-left corresponds to a false negatives: when the model incorrectly predicted an eclipse had occurred during the night when it had actually occurred during the day, which was 22 times. Our model had a significantly lower number of false positives and negatives compared to true positives and negatives, which means that it performed really well.
+
+We are not surprised that the ensemble model built with the three best-performing refined models was the best performing model of all the models. Ensemble models in general tend to be high-performing, especially because by blending the predictions from multiple models, ensemble models can minimize the weaknesses of other models. We are a bit surprised at how high the actual ROC AUC was. The refined models took quite a while to run and we acknowledge that the tree-based models could be prone to overfitting. However, we think it is actually more likely that our models actually did perform exceptionally well at predicting whether an eclipse occurred in the daytime or nighttime. As our EDA found, there are several variables that have a high correlation with each other. Whether an eclipse occurred in the daytime or nighttime is one of those variables in which we can see other variables closely correlated with it. Given that knowledge and how carefully we tuned the hyperparameters, we think it's likely that our models simply did perform exceptionally well at predicting the target class. 
+
+## Conclusion
+
+Our ensemble model, which considered a refined boosted tree, refined neural network, and refined random forest models, had the highest ROC AUC. It performed extremely well at classifying whether an eclipse happened in the daytime or nighttime. 
+
+We were surprised by several things we discovered during the process of completing this final project. A simple recipe with limited feature engineering gave us the most accurate predictions. Non-parametric models also did much better than parametric models on this dataset, likely because they had the increased flexibility necessary to work with the nature of this dataset. We also learned that carefully refining hyperparameters could increase the ROC AUC almost every time.
+
+Moving forward, we will take the observations we have learned and proceed with an increased knowledge of when eclipses happen, as well as wonder for the natural world. 
+

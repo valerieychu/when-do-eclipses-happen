@@ -1,0 +1,534 @@
+---
+title: "When Do Eclipses Happen?"
+subtitle: |
+  | Predicting Daytime or Nighttime Occurrences 
+  | Data Science 3 with R (STAT 301-3) Final Project
+author:
+  - name: Valerie Chu
+  - name: Jessie Chen
+  - name: Ava Mandoli
+  - name: Jhil Patel
+date: today
+
+format:
+  html:
+    toc: true
+    toc-location: left
+    embed-resources: true
+    
+execute:
+  echo: false
+  warning: false
+
+from: markdown+emoji 
+reference-location: margin
+citation-location: margin
+---
+
+::: {.callout-tip icon="false"}
+## Github Repo Link
+
+<https://github.com/stat301-3-2024-spring/final-project-3-javj.git>
+:::
+
+```{r, echo = FALSE}
+library(tidyverse)
+library(tidymodels)
+library(themis)
+library(here)
+library(knitr)
+library(stacks)
+
+tidymodels_prefer()
+
+load(here("data/eclipse.rda"))
+load(here("stage_2/results/eclipse_metrics.rda"))
+load(here("stage_2/results/eclipse_metrics_refined.rda"))
+load(here("stage_2/results/eclipse_model_refined.rda"))
+load(here("stage_2/results/att2_results_table.rda"))
+load(here("stage_1/results/tuned_bt.rda"))
+load(here("stage_1/results/tuned_nn.rda"))
+load(here("stage_1/results/tuned_rf.rda"))
+load(here("stage_2/results/tuned_bt_refined.rda"))
+load(here("stage_2/results/tuned_nn_refined.rda"))
+load(here("stage_2/results/tuned_rf_refined.rda"))
+
+```
+
+## Introduction
+
+Our data source is the NASA ‘5000 Years Solar Eclipse Enhanced Catalog.’ From Kaggle, “the dataset provides an exhaustive account of eclipse occurrences, their geographical and celestial characteristics, and related temporal data.”
+
+**[Data Source: Five Millennium Canon of Solar Eclipses: -1999 to +3000 (2000 BCE to 3000 CE)](https://eclipse.gsfc.nasa.gov/SEpubs/5MCSE.html)** ^[Espenak, Fred. "Five Millennium Canon of Solar Eclipses: -1999 to +3000 (2000 BCE to 3000 CE)" NASA Eclipse Web Site, 2016, https://eclipse.gsfc.nasa.gov/SEpubs/5MCSE.html.]
+
+**Note: As of 6/3/24, it appears that our data set has been removed from Kaggle. Thus, the original NASA dataset is cited above. This is where the Kaggle dataset was derived from.** 
+
+Our prediction problem is a classification problem. 
+
+**Our target variable is whether an eclipse happened during the day or night.** Our positive class is daytime and our negative class is nighttime. 
+
+We are trying to predict whether an eclipse happens in the daytime in order to better understand historical trends surrounding eclipse visibility. 
+
+Given the recent eclipse and subsequent public interest in eclipses as a whole, this problem would allow interested parties (such as astronomers and everyday people) to learn more about what conditions eclipses occur in. 
+
+
+
+
+## Data Overview
+
+The original eclipse dataset has 11,898 observations and 42 variables. Of those variables, 35 are numeric, and the remaining 5 are character variables. There is 1 id variable and 1 datetime variable. 
+
+There were originally some variables in the dataset that were duplicates so we removed one from each set of duplicates. For example, a variable describing the date/time and a variable describing the eclipse time held the exact same observations in different formats, so we only kept the eclipse time. We did the same for eclipse longitude and longitude, only keeping eclipse longitude. We also split the eclipse time variable into three variables: eclipse hour, eclipse minute, and eclipse seconds. 
+
+Let's start with a check for missingness, in @fig-missingness-naniar: 
+
+```{r, echo = FALSE}
+#| label: fig-missingness-naniar
+#| fig-cap: "Are there any variables missing from this dataset?"
+
+naniar::gg_miss_var(eclipse)
+
+```
+
+There is no missingness in the factor variables. However, there is some missingness in some of our numeric predictor variables. As @fig-missingness-naniar shows, six variables contain missingness that exceeds the 20% rule of thumb “line-of-dignity” metric. To resolve this, we removed these variables in our baseline recipe.
+
+Next, let's explore our target variable, whether an eclipse happened during the day or night, in @fig-bar: 
+
+```{r, echo = FALSE}
+#| label: fig-bar
+#| fig-cap: "What is the distribution of daytime eclipses and nighttime eclipses?"
+eclipse |> 
+  ggplot(aes(daytime_nighttime)) + 
+  geom_bar(color = "lightblue", fill = "lightblue")  +
+  theme_minimal() +
+  labs(y = "Count",
+       title = "Distribution of whether an eclipse happened during the daytime or nighttime")
+
+```
+
+We can see that in this dataset, more eclipses happened in the daytime than in the nighttime.
+
+Now, let's get a bit more specific:
+
+```{r, echo = FALSE}
+#| label: tbl-distribution
+#| tbl-cap: "What is the distribution of daytime eclipses and nighttime eclipses?"
+eclipse |> 
+  group_by(daytime_nighttime) |> 
+  summarise(count = n()) |>  
+  knitr::kable()
+
+```
+
+@tbl-distribution shows 7760 eclipses occured in the daytime and 4138 eclipses occured in the nighttime. While there are more observations for daytime eclipses, the distribution of the target variable does not have significant imbalances. We do not need to upsample or downsample the target variable.
+
+
+
+
+## Methods
+
+### Data Splitting Procedure
+
+This is a classification problem, so the assessment metric we will be using is the ROC AUC. (Read more about our metric choice later in this section.)
+
+In the data splitting portion of our analysis, we set a seed and performed a initial split of the data with a proportion of 0.75, where the strata is the target variable (whether an eclipse happened during the daytime or nighttime). With this split, we then created a training and testing dataset. So 8923 observations are in the training dataset and 2975 observations are in the testing dataset.
+
+We then folded the data using V-Fold Cross-Validation, with 10 folds and 5 repeats. (Read more about our resampling technique used later in this section.) 
+
+
+
+
+### Recipes
+All of our initial models were trained on both a basic recipe and a more complex feature engineered recipe.
+
+First, we created two basic recipes: one for non tree-based models and one for tree-based models. These recipes included the basic feature engineering necessary for the models to run. This included removing the id variable and variables with very high levels of missingness, then imputing all numeric predictors with their mean, and imputing all nominal predictors with their mode. We also included steps to pool infrequently occurring values into an “other” category, assign previously unseen factor level to “new”, and dummy-encode nominal predictors (and also one-hot encode for the tree recipe). We finished the recipes off by removing near zero variance predictors and centering and normalizing all numeric predictors. 
+
+Next, we also created two feature engineered recipes based on an exploratory data analysis that can be found in Appendix I. Rather than removing the variables with significant missingness, we tried to impute them by using linear models. Other key differences included:
+
+- Including a step that transforms data using a Yeo-Johnson transformation, which attempts to make the data have a more normal distribution 
+- Including a step that potentially removes variables that have large absolute correlations with other variables. 
+- Including a step that will convert numeric variables into one or more principal components, which reduces the dimensionality of a dataset and decreases the number of variables used in the model.
+
+However, we found that in most cases, the models performed worse with the complex recipe than with the basic recipe. 
+
+As a result, we used the same basic recipes from stage 1 in stage 2 to tune our final ensemble models. 
+
+
+
+
+### Resampling Technique
+
+For our resampling technique, we performed V-Fold Cross Validation with 10 folds and 5 repeats. Training the model like this across multiple subsets of data lets us measure the average performance across all these partitions. This lets us better quantify the variability of our data and get better estimates, while also preventing overfitting. So 298 observations will be in the assessment set and 2677 observations will be in the training set.
+
+V-Fold Cross Validation provides a more reliable estimate of model performance compared to a single train-test split. Additionally, this technique reduces the variance of the performance estimate, making it less dependent on a particular partitioning or split of the data. This proved to be an efficient technique for us to employ, as indicated in the 'Final Model Analysis' section: using V-Fold Cross Validation in conjunction with a hyperparamter tuning process during model refinement and a strong recipe, we were able to create models which produced high ROC AUC values. 
+
+
+
+
+### Metric for Model Evaluation
+
+To compare our models, we used **ROC AUC** to judge our predictions and help us select our best model. 
+
+ROC AUC is the the area under an ROC curve. An area of 1 represents a perfect test, and an area of 0.5 represents a worthless test. The area measures discrimination, which in this case, is the ability of the models to correctly classify whether an eclipse occured during the daytime or nighttime. The higher the ROC AUC is, the more accurate the model. Since ROC AUC measures both sensitivity and specificity and accounts for type-I and type-II errors, this metric provides a comprehensive
+evaluation of our models. We also do not have a cost-sensitive application, a highly skewed dataset, or interest in a single performance threshold where another type of metric would be more suitable than ROC AUC.
+
+
+
+
+## Model Building and Selection Results
+
+To reiterate, we will be using the metric ROC AUC to compare models and determine which will be the final/winning model.
+
+::: {.callout-tip icon="false"}
+## Note
+
+In this report, when we say that a model is "complex," we mean that it was built with the feature engineered recipe. 
+
+:::
+
+We started by fitting the following model types in stage 1:
+
+-   **Baseline (null):** The null model is the simplest possible baseline model. We are using it a benchmark/reference model to help us ultimately decide whether building increasingly complex models would be worth the effort and expense. There is nothing to tune for this model. 
+
+-   **Boosted Tree (and Boosted Tree complex):** The boosted tree model is a non-parametric model where multiple sequential simple regression trees are combined into a stronger model, and each tree is trained on the residuals from the previous sequence of trees. All trees are then combined together using an additive model, whose weights are estimated via the gradient descent procedure. We will compare this model against other models to determine the best one. We tuned the mtry (number of randomly sampled predictors), min_n (minimum number of data points in a node that are required for the node to be split further), and learning rate (learn_rate) for this model.
+
+-   **Elastic Net (and Elastic Net complex):** The k nearest neighbors model is a non-parametric model that uses the K most similar data points from the training set to predict new samples. We will compare this model against other models to determine the best one. We tuned the neighbors for this model. 
+
+-   **K-Nearest Neighbors (and K-Nearest Neighbors complex):**
+
+-   **Logistic:** The logistic regression model is a parametric model that estimates the probability that a given input belongs to a particular class by applying the logistic function to a linear combination of the input features. We are using it as simple model to compare other models against. There is nothing to tune for this model. 
+
+-   **MARS (and MARS complex):** The mars model is a non-parametric model that partitions the predictor space into a set of non-overlapping regions using basis functions. It automatically or “adaptively” searches for ”bends” or knots that reduce error as much as possible. We will compare this model against other models to determine the best one. We tuned the num_terms (number of features that will be retained in the final model) and prod_degree (the highest possible interaction degree) for this model. 
+
+-   **Neural Network (and Neural Network complex):** The neural network model is a non-parametric model inspired by the structure of the human brain. It consists of interconnected layers of nodes, or neurons, that can learn complex patterns in the data. Each neuron applies a transformation to its inputs and passes the result to the next layer. The outcome layer contains the final prediction. By adjusting the weights of these connections during training, the neural network can approximate intricate functions. In classification problems, each outcome node receives a “probability” and the highest probable outcome is chosen. We will compare this model against other models to determine the best one. We tuned the hidden units and penalty for this model. 
+
+-   **Random Forest (and Random Forest complex):** The random forest model is a non-parametric model that creates a large number of decision trees, each independent of the others. The final prediction uses all predictions from the individual trees and combines them, making this model type resistant to outliers. We will compare this model against other models to determine the best one. We tuned the mtry and min_n for this model. 
+
+-   **SVM Poly (and SVM Poly Complex) and SVM Radial (and SVM Radial Complex):** Support vector machine models are non-parametric models that find an optimal hyperplane that distinctly classifies the data points. SVM models find the hyperplane that maximizes the distance between the hyperplane and the closest data points from each class. We will compare this model against other models to determine the best one. We tuned the cost, degree, and scale factor for the SVM polynomial model. We tuned the cost and rbf_sigma (the positive number for radial basis function) for the SVM radial model. 
+
+With a variety of models ranging in complexity and recipe type, our goal was to cover as much ground as possible in order to configure all potential models that may be appropriate for further tuning and refinement. @tbl-model-analysis1 shows the mean ROC AUC values of the models from stage 1:
+
+```{r}
+#| echo: false
+#| label: tbl-model-analysis1
+#| tbl-cap: "Stage 1 Model Results"
+
+load(here("stage_1/results/att1_results_table.rda"))
+
+att1_results |> 
+  rename("Model" = model) |> 
+  rename("Metric" = metric) |> 
+  rename("ROC AUC" = mean) |> 
+  rename("Runtime (seconds)" = runtime) |> 
+  rename("Standard Error" = std_err) |> 
+  knitr::kable()
+
+```
+As we can see from @tbl-model-analysis1, the three best performining models are the Boosted Tree, Random Forest, and Neural network with ROC AUC values of 0.9974731, 0.9973591, and 0.9922525 respectively. We aren't too surprised that these were the models that performed better since they are some of the more complex model types. 
+
+In terms of recipes, the models using the basic recipes performed better than the models that utilized a more feature-engineered recipe. Thus, we conducted further model refinement using the basic recipe only.
+
+In stage 1: 
+
+- The best hyperparameters for the Boosted Tree model were 56 randomly selected predictors, a learn rate of 0.631, and a minimum node size of 1. 
+
+- The best hyperparameters for the Random Forest model were 30 randomly selected predictors and a minimum node size of 1. 
+
+- The best tuning parameters for the Neural Network model were 15 hidden units and a regularization value of 0.1. 
+
+Thus, these are the values, along with their autoplots, that we referenced to help refine our best performing models. 
+
+
+
+
+## Model Refinement
+
+In stage 2, we proceeded with the three top performing models and a basic recipe. We created and refined the following model types:
+
+-   Boosted Tree refined
+
+-   Ensemble (created after a model analysis of all models from stage 1, using the top performing models: boosted tree, random forest, and neural network)
+
+-   Ensemble refined (created after a model analysis of all models from stage 2, using the top performing, refined models: boosted tree, random forest, and neural network)
+
+-   Neural Network refined
+
+-   Random Forest refined
+
+The ensemble model is a model that combines multiple models in a prediction process. Model stacking is an ensembling method that takes the outputs of many models and combines them to generate a new model — an ensemble — that generates predictions informed by each of its members. By blending predictions from multiple models, ensemble models can potentially make more accurate predictions than just one model on its own. We will compare this model against other models to determine the best one. The models we will use in our ensemble model will be our best performing models based on the our model analyses. 
+
+We decided to refine the Boosted Tree, Neural Network, and Random Forest models because they had the highest ROC AUC values from the stage 1 results. 
+
+The refinement parameters were determined based on the best performing parameters from stage 1. A more in-depth analysis of tuning parameters can be found in Appendix II. @tbl-model-analysis shows the mean ROC AUC values of these three best models:
+
+```{r}
+#| echo: false
+#| label: tbl-model-analysis
+#| tbl-cap: "Refine Best Performing Model Results"
+
+att2_results |> 
+  bind_rows(att1_results) |> 
+  slice_head(n = 6) |> 
+  arrange(desc(mean)) |> 
+  rename("Model" = model) |> 
+  rename("Metric" = metric) |> 
+  rename("ROC AUC" = mean) |> 
+  rename("Runtime (seconds)" = runtime) |> 
+  rename("Standard Error" = std_err) |> 
+  knitr::kable()
+
+```
+
+As we can see from @tbl-model-analysis, more selective hyperparameter tuning proved to be worthwhile since the refined models had slightly higher ROC AUC values compared to their unrefined counterparts. A more detailed analysis and explanation of our tuning parameters choices can be found in Appendix II.
+
+Below is a brief summary of how we refined our three best performing models:
+
+- The hyperparameters that we used for the Boosted Tree model in stage 2 were a range of randomly selected predictors that started at 42 and went up to 56, a minimal node size that ranged from 1 to 10, and a learn rate that ranged from 0.01 to 0.631. We tuned trees from 50 to 2000. Due to time constraints, we used a latin hypercube grid with a size of 10.
+
+- The hyperparameters that we used for the Random Forest model in stage 2 were a range of randomly selected predictors that started at 1 and went up to 56 and a minimal node size that ranged from 1 to 10. We also used a latin hypercube grid with a size of 50.
+
+- The parameters that we used for the Neural Network model were hidden units that ranged from 12.5 to 17.5 and penalties that ranged from 0.2 to 0. We used a custom 3 by 3 grid.
+
+
+We also saw that the ensemble model created with the refined models performed slightly better than the ensemble model created with models from stage 1:
+
+```{r}
+#| echo: false
+#| label: tbl-ensemble-analysis
+#| tbl-cap: "Refined Ensemble Model Results"
+
+bind_rows(pred_roc_auc, pred_roc_auc_refined) |> 
+    rename(Model = model, 
+         Metric = .metric, 
+         Estimator = .estimator, 
+         Estimate = .estimate) |> 
+arrange(desc(Estimate)) |> 
+  knitr::kable()
+
+```
+
+As we can see from @tbl-ensemble-analysis, our refined ensemble model ended up achieving an ROC AUC value of around 0.9992, which is higher than the ensemble model without the additional hyperparameter tuning (around 0.9984). This means that these were the models that ultimately performed the best: refined ensemble model, refined boosted tree model, ensemble model, boosted tree model, refined random forest model, random forest model, refined neural network model, neural network model.  
+
+
+Were we surprised?
+
+- We are not surprised that the ensemble model built with the three best-performing refined models was the best performing model of all the models. Ensemble models in general tend to be high-performing, especially because by blending the predictions from multiple models, ensemble models can minimize the weaknesses of other models. We are a bit surprised at how high the actual ROC AUC was. The refined models took quite a while to run and we acknowledge that the tree-based models could be prone to overfitting. However, we think it is actually more likely that our models actually did perform exceptionally well at predicting whether an eclipse occurred in the daytime or nighttime. As our EDA in Appendix I found, there are several variables that have a high correlation with each other. Whether an eclipse occurred in the daytime or nighttime is one of those variables in which we can see other variables closely correlated with it. Given that knowledge and how carefully we tuned the hyperparameters, we think it's likely that our models simply did perform exceptionally well at predicting the target class.  
+
+- We are not surprised that the boosted tree model was one of our three best performing models. A boosted tree is a non-parametric model where multiple sequential simple regression trees are combined into a stronger model. Each tree is trained on the residuals from the previous sequence of trees, then all trees are then combined together using an additive model, whose weights are estimated via the gradient descent procedure. This means that if there are no tiny variations in trees which screw up results, the boosted tree models can be incredibly accurate. This knowledge of how boosted trees work, along with our careful hyperparameter tuning choices, means we are not surprised at how well our boosted tree model performed. Also, since a boosted tree model is a non-parametric model which adds new trees sequentially, we thought its flexibility would work well with this dataset. 
+
+- We are surprised that the neural network model was one of our three best performing models. At least on previous datasets we've worked with, the neural network model has traditionally not performed as well as other models. However, maybe because it is a non-parametric model inspired by the structure of the human brain which can learn complex patterns in the data, the ability of the neural network to approximate intricate functions proved to be an asset when working with this dataset. With over forty variables, this dataset is quite complex and the ability of the neural network model to learn complex patterns might have helped it see patterns other models didn't, ultimately helping it perform well with this dataset. 
+
+- We are not surprised that the random forest model was one of our three best performing models. The eclipse dataset is relatively unique in that certain variables have particularly strong correlations with each other while certain variables have weak correlations with each other. For example, this means that if whether an eclipse is a daytime or nighttime eclipse is predicted based on eclipses most similar to them like in a k nearest neighbors model, the end result might not be too accurate. Also, we thought a non-parametric model might win because it would be more flexible than a parametric model. And a random forest model also creates a large number of decision trees, each independent of the others, which we thought would work well with the complexity of this dataset. 
+
+
+
+
+## Final Model Analysis
+
+### Ensemble Model Analysis
+Our final model was the ensemble model created with a refined Boosted Tree, Random Forest, and Neural Network model. When adding candidates into our ensemble model, 69 models were considered: 10 Boosted Tree models, 50 Random Forest models, and 9 Neural Network models. Ultimately, 9 models were included in the final ensemble model (2 Boosted Tree models, 6 Neural Network models, and 1 Random Forest model).
+
+@fig-member compares the average number of members, which also shows that the most optimal number of members to include would be a little more than 8.
+```{r}
+#| echo: false
+#| label: fig-member
+#| fig-cap: "Autoplot for members only"
+
+autoplot(eclipse_blend_refined, type = "members", metric = "roc_auc") + 
+  theme_minimal()
+```
+Thus, this is how the ensemble model ended up with 9 members.
+
+Next, if we compare the weights of the individual models included at a penalty term of 0.01, @fig-weights shows us that the predictions from the boosted tree are weighed most heavily followed by the neural network model and the random forest model.
+```{r}
+#| echo: false
+#| label: fig-weights
+#| fig-cap: "Autoplot for weight"
+
+autoplot(eclipse_blend_refined, type = "weights") + 
+  theme_minimal()
+```
+
+The weights of each model included in the ensemble model can be further examined in @tbl-weights:
+```{r}
+#| echo: false
+#| label: tbl-weights
+#| tbl-cap: "Weight comparison of each model"
+
+load(here("stage_2/results/mem_weights_refined.rda"))
+
+mem_weight_refined |> 
+  arrange(desc(coef)) |> 
+  knitr::kable()
+```
+As @tbl-weights shows, predictions from the refined Boosted Tree model were weighed the most with a stacking coefficient of around 3.47. The refined Boosted Tree model was also the best performing individual model, so it makes sense that its predictions were weighed more in the ensemble model made with the refined models.
+
+Lastly, when comparing all the models chosen with the ensemble model made with the refined models, we can see that the ensemble model made with the refined models had the highest ROC AUC and thus performed better than any individual model:
+```{r}
+#| echo: false
+#| label: tbl-allmodels
+#| tbl-cap: "ROC AUC comparison between the ensemble model and candidate models"
+
+load(here("stage_2/results/eclipse_mem_pred_refined.rda"))
+
+member_roc_auc_refined |> knitr::kable()
+```
+As we can see from @tbl-allmodels, the ensemble model made with the refined models has the highest ROC AUC value of around 0.9992141, which is slightly better than the other models.
+
+### Final Model Results Analysis
+
+@tbl-final-res shows both the accuracy and ROC AUC values for the final model:
+```{r}
+#| echo: false
+#| label: tbl-final-res
+#| tbl-cap: "ROC AUC and Accuracy for Final Model"
+
+load(here("stage_2/results/eclipse_pred_refined.rda"))
+
+pred_roc_auc_refined |> 
+      select(-model) |> 
+      bind_rows(pred_accuracy_refined) |> 
+      knitr::kable(col.names = c("Metric", "Estimator", "Estimate"))
+```
+As we can see from @tbl-final-res, the accuracy of the ensemble model made with the refined models is around 0.9848739, which means that the model correctly predicts the outcome for around 98.49% of the cases. This suggests that the model performs exceptionally well. The final model had an ROC AUC score of 0.9992141, which indicates an extremely high level of performance for a binary classification model. The AUC score ranges from 0 to 1 where 0.5 represents a model with no discrimination capability (essentially random guessing), values between 0.5 and 1.0 indicate increasing levels of model performance, and a value of 1.0 represents a perfect model with perfect discrimination between the classes. So the ensemble model made with the refined models was great at classifying whether an eclipse happened in the daytime or nighttime. 
+
+```{r}
+#| echo: false
+#| label: fig-roc-curve
+#| fig-cap: "ROC AUC curve"
+
+roc_curve(eclipse_pred_refined |> select(-.pred_Nighttime),
+          truth = daytime_nighttime,
+          contains(".pred_")) |> 
+  autoplot()
+```
+
+As we can see from @fig-roc-curve, the ROC curve is very close to 1.0, suggesting that the model is almost perfect at distinguishing between whether an eclipse occurred in the daytime or nighttime. 
+
+Next, we can look at a confusion matrix that calculates observed and predicted classes:
+
+```{r}
+#| echo: false
+#| label: tbl-confmat
+#| tbl-cap: "Final model confusion matrix"
+
+as.data.frame.matrix(pred_conf_refined$table) |> 
+  knitr::kable()
+```
+As we can see from @tbl-confmat, the matrix shows the number of daytime and nighttime eclipse cases that the model predicted, along with false positives and negatives. The quadrant Daytime, Daytime on the top-left corresponds to true positives: when the model correctly predicted that an eclipse had occurred during the day, which was 1918 times. The quadrant Nighttime, Nighttime on the bottom-right corresponds to true negatives: when the model correctly predicted that an eclipse had occurred during the night, which was 1012 times. The quadrant Daytime, Nighttime on the top-right corresponds to a false positives: when the model incorrectly predicted an eclipsed happened during the day when it actually happened during the night, which was 23 times. The quadrant Nighttime, Daytime on the bottom-left corresponds to a false negatives: when the model incorrectly predicted an eclipse had occurred during the night when it had actually occurred during the day, which was 22 times. Our model had a significantly lower number of false positives and negatives compared to true positives and negatives, which means that it performed really well.
+
+## Conclusion
+
+Our ensemble model, which consisted of a refined boosted tree, refined neural network, and refined random forest model, had the highest ROC AUC. It performed extremely well at classifying whether an eclipse happened in the daytime or nighttime. 
+
+We were surprised by several things we discovered during the process of completing this final project. A simple recipe with limited feature engineering gave us the most accurate predictions. Non-parametric models also did much better than parametric models on this dataset, likely because they had the increased flexibility necessary to work with the nature of this dataset. We also learned that carefully refining hyperparameters could increase the ROC AUC almost every time.
+
+Moving forward, we will take the observations we have learned and proceed with an increased knowledge of when eclipses happen, as well as wonder for the natural world. 
+
+
+
+
+## Appendicies
+
+### Appendix I: EDA
+
+We performed an EDA on our training dataset to determine what kind of feature engineering steps would be helpful.
+
+First, we looked at a correlation matrix across numeric variables:
+```{r}
+#| echo: false
+
+load(here("stage_1/results/eclipse_train.rda"))
+
+eclipse_train |> 
+  select(where(is.numeric))|> 
+  cor(use = "pairwise.complete.obs") |> 
+  ggcorrplot::ggcorrplot()
+```
+Some of the main insights that can be generated from the correlation coefficient matrix is that there are a lot of highly correlated variables. For example, lunation number has a nearly 1.0 correlation coefficient with saros number. We should add a recipe step to remove variables that have large absolute correlations with other variables. There are also some variables we can add interactions between. For example, cluster has a high negative correlation with visibility score and EII has a high positive correlation with normalized duration.
+
+Next, we looked at the eclipse classification:
+```{r}
+#| echo: false
+
+eclipse_train |> 
+  ggplot(aes(x = eclipse_classification)) +
+  geom_bar(aes(fill = daytime_nighttime)) +
+  theme(axis.text.x = element_text(angle = 90))
+```
+As we can see from the figure above, the proportion of night time versus day time eclipses are different depending on the eclipse classification. Thus, eclipse classification might be a really important predictor that we could include in feature engineering.
+
+We also looked at the eclipse type
+```{r}
+#| echo: false
+eclipse_train |> 
+  ggplot(aes(x = eclipse_type)) +
+  geom_bar(aes(fill = daytime_nighttime))
+```
+As we can see from the figure above, the proportion of night time versus day time eclipses are rather different depending on the eclipse type. Thus, eclipse type might also be a really important predictor that we could include in feature engineering.
+
+Lastly, we looked at the distribution of some time-related predictors that we think would be highly correlated with whether or not an eclipse occurs during the day or the night.
+```{r}
+#| echo: false
+
+eclipse_train |> 
+  ggplot(aes(x = eclipse_time_hour)) +
+  geom_histogram()
+```
+The distribution of the eclipse time hour is not normal at all. We would probably benefit from doing some sort of Yeo-Johnson transformation in the recipe.
+
+### Appendix II: Tuning Parameters
+
+First, we looked at the tuning parameters for the Boosted Tree model from stage 1:
+
+```{r}
+#| echo: false
+#| label: fig-autoplot-bt
+#| fig-cap: "A Boosted Tree Autoplot (stage 1)"
+
+load(here("stage_1/results/tuned_bt.rda"))
+load(here("stage_1/results/tuned_nn.rda"))
+load(here("stage_1/results/tuned_rf.rda"))
+
+autoplot(tuned_bt, metric = "roc_auc") +
+  labs(title = "Boosted Tree") +
+  theme_minimal()
+
+```
+As we can see from the plot above, the most optimal number of randomly selected predictors was around 56, the most optimal learn rate was around 0.631, and the most optimal minimum node size varied from around 1 to 4. Thus, the parameters that we used for the Boosted Tree model in stage 2 were a range of randomly selected predictors that started at 42 and went up to 56, a minimal node size that ranged from 1 to 10, and a learn rate that ranged from 0.01 to 0.631. We tuned trees from 50 to 2000. Due to time constraints, we also used a latin hypercube of 10. 
+
+
+Next, we looked at the tuning parameters for the Random Forest model from stage 1:
+
+```{r, echo = FALSE}
+#| echo: false
+#| label: fig-autoplot-rf
+#| fig-cap: "A Random Forest Autoplot (stage 1)"
+
+autoplot(tuned_rf, metric = "roc_auc") +
+  labs(title = "Random Forest") +
+  theme_minimal()
+
+```
+As we can see from the plot above, the most optimal number of randomly selected predictors was around 30 and the most optimal minimum node size varied from around 1 to 6. Thus, the parameters that we used for the Random Forest model in stage 2 were a range of randomly selected predictors that started at 1 and went up to 56 and a minimal node size that ranged from 1 to 10. We also used a latin hypercube of 50. 
+
+
+Lastly, we looked at the tuning parameters for the Neural Network model from stage 1:
+
+```{r, echo = FALSE}
+
+autoplot(tuned_nn, metric = "roc_auc") +
+  labs(title = "Neural Network") +
+  theme_minimal()
+```
+
+As we can see from the plot above, the most optimal number of hidden units was around 15 and the most optimal amount of regularization was 0.100. Thus, the parameters that we used for the Neural Network model were hidden units that ranged from 12.5 to 17.5 and penalties that ranged from 0.2 to 0.
+
+
+
+
+## References
+1. Espenak, Fred. "Five Millennium Canon of Solar Eclipses: -1999 to +3000 (2000 BCE to 3000 CE)" NASA Eclipse Web Site, 2016, <https://eclipse.gsfc.nasa.gov/SEpubs/5MCSE.html>
+
+
+
